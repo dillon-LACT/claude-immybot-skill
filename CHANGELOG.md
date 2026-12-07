@@ -23,6 +23,48 @@ Swagger specs and APIs, not guessed from general docs.
 - End-to-end **software install / deploy playbook** (primary-user targeting, catalog check,
   installer ask-first, ad-hoc + ongoing, offline/reboot prompts).
 
+## [1.7.0] - 2026-12-07
+
+Brings the shared repo up to date with the working Immy skill (v1.6.9) and later runbooks
+(software packaging, Azure tenant relink, wipe / Reset Windows, local admin rotation, workstation
+stress testing, read-only digests). All additions are generalized: no credentials, client or tenant
+names, person names, ticket numbers, or instance-specific ids.
+
+### Added
+- **Auth troubleshooting:** dedicated Entra app per integration; the Azure Object ID on the Immy
+  person must be the enterprise application's service principal Object ID; diagnosis of
+  403 `KnownTenantUserMissing`; Entra user sync matching by email can overwrite the mapping.
+- **Target gate in the install/deploy playbook:** search by person *and* by computer name, union the
+  results, and ask the operator when more than one machine matches.
+- **Logged-in user vs online vs ApplyOnConnect**, and a **read-back of LocalMaintenanceTask**
+  (`isConfigurationTask = false`, Runs Against Computers) before ad-hoc enqueue.
+- **Dynamic Versions quick rules:** installer-helper one-liner, one return path, check
+  `useDynamicVersions`, smoke before enabling, `$InstallerFile` in install scripts, debug order.
+- **False "present" / Pass** detection (ARP DisplayName vs real EXE) and remediation pattern;
+  `excludeFromMaintenance` foot-gun.
+- **Proving a deployment exists:** per-id record reads, never bulk text windows, completeness before
+  any absence claim, cross-tenant scope and tenant exclusion preferences.
+- **Resolving a tenant by name:** skip inactive tenants, slug only as fallback, don't guess on duplicates.
+- **Safe iteration:** dupe, change, prove on a lab computer, replace the original in place, delete dupes.
+- Gotchas: opt-in Tag + Adhoc tasks, deployment notes endpoint, tag create `authorizedViewerTenants`,
+  action logs endpoint, long child-process pipe deadlock, ad-hoc run history (latest ~100 across all
+  computers), stalled ad-hoc queue, `primaryPersonId` field name.
+- New references:
+  - `references/software-packaging.md`
+  - `references/admin-accounts-and-rotation.md`
+  - `references/wipe-reset-windows.md`
+  - `references/remote-checks-and-file-retrieval.md`
+  - `references/read-only-digests.md`
+  - Azure tenant link / user sync / primary person section in
+    `references/tenant-onboarding-and-deployments.md`
+- New example scripts: `scripts/Configure-BranchCacheDisabled.ps1`,
+  `scripts/Download-Installer-Resumable.template.ps1`, `scripts/PrinterLogic-Refresh.template.ps1`.
+
+### Changed
+- Scrubbed remaining instance-specific leftovers from the tip: provider-link ids, MSP owner tenant id,
+  a customer tenant id in a deployment template, real session/computer/task/script ids in examples, a
+  client code in a detection example, the operator's name, and a local laptop file path.
+
 ## [1.6.0] - 2026-07-22
 
 ### Added

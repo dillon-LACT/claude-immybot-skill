@@ -200,7 +200,7 @@ Optional helpers (`Verified by live Swagger` only — not yet deep-tested here):
 ### 5 — Tracking contract
 
 - **Thread** = operational source of truth (tenant id, enroll reconciliation, exceptions, deployment manifests).
-- **Automation board** = status/time + concise outcome on the parent card.
+- **Internal status board** = status/time + concise outcome on the parent card.
 - **Slack work-log** = sanitized reusable-playbook summary only after the operator confirms post-worthy.
 
 ---
