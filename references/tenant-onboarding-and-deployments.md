@@ -205,6 +205,140 @@ Optional helpers (`Verified by live Swagger` only — not yet deep-tested here):
 
 ---
 
+## Azure tenant link, user sync, and primary person
+
+Use this when an Immy tenant's Azure link is the wrong type (for example `azureTenantType = 3`,
+Standalone), has no consent, or user sync fails (for example "One or more permission scopes need to be
+provided"). The normal shape for a client is **Customer (type 2) under the MSP's partner tenant**.
+
+Azure tenant types in Immy: `1` = Partner, `2` = Customer (normal for clients), `3` = Standalone.
+
+### Prerequisites
+- An **active GDAP relationship** between the MSP partner tenant and the client. Check with
+  `GET /api/v1/azure/partner-tenant-customers/<partner-azure-tenant-id>`: the client's entry should show
+  a `gdapRelationships` item with `status: "Active"`.
+- **A client admin session for consent.** A client Global Admin (or Privileged Role / Cloud App Admin)
+  signs in, ideally in an incognito window. The MSP tech doesn't enroll MFA, reset passwords, or sign in
+  as the client.
+- Owner approval for the relink: it's a tenant-wide change.
+- Immy API access with `azure_operations:update_contract_links` and `azure_operations:sync_contracts`.
+- Never put secrets, tokens, or consent URLs in chat, tickets, or git.
+
+### 1. Read and back up the current link
+```
+GET /api/v1/tenants/<immyTenantId>
+GET /api/v1/azure-errors/for-tenant/<clientAzureTenantId>/dx
+GET /api/v1/computers/<computerId>        # the computer whose primary person you'll set
+```
+Note `azureTenantLink.azureTenant.azureTenantType`, `partnerPrincipalId`, `consentDetails`,
+`lastGetUsersSyncResult`, `shouldLimitDomains`, `limitToDomains`. Compare with one or two healthy
+clients: type `2`, `partnerPrincipalId` = partner tenant, `consentDetails.consentDateUtc` set,
+`attemptFailedErrorId: null`, `shouldLimitDomains: false`.
+
+### 2. Relink as a partner customer (one write)
+```
+POST /api/v1/tenants/update-azure-tenant-link
+{
+  "tenantId": <immyTenantId>,
+  "principalId": "<clientAzureTenantId>",
+  "partnerPrincipalId": "<partnerAzureTenantId>",
+  "limitToDomains": [],
+  "removeSyncedUsers": false,
+  "unlinkCustomers": false,
+  "removeCustomersSyncedUsers": false
+}
+```
+| Field | Meaning |
+|---|---|
+| `tenantId` | Immy tenant to update. |
+| `principalId` | Client's Azure tenant ID. `null` **unlinks**, so don't send null. |
+| `partnerPrincipalId` | MSP partner tenant ID. This makes the link type 2 (Customer). |
+| `limitToDomains` | Domain filter for synced users. **Leave empty** (see gotcha below). |
+| `removeSyncedUsers` | When true *and unlinking*, deletes previously synced persons. Keep false. |
+| `unlinkCustomers` | When true on a partner tenant, unlinks every customer under it. **Always false.** |
+| `removeCustomersSyncedUsers` | With `unlinkCustomers`, deletes those customers' persons. **Always false.** |
+
+Read the tenant back: expect `azureTenantType: 2` and the partner ID set. Immy runs a tenant-info sync
+right away; before consent it fails with "Current authenticated context is not valid for this
+request...". That's expected.
+
+### 3. Admin consent for the MSP's custom Immy app
+If the partner's permission level is `3` (CustomAppRegistration), Immy uses the partner tenant's custom
+app registration:
+```
+GET /api/v1/auth/get-azure-tenant-auth-details/<partnerAzureTenantId>
+# -> selectedPermissionLevel, customAppRegAppId (the secret is never returned)
+```
+Build the consent URL the same way Immy's UI does for its "Consent (custom)" button on the tenant's
+Azure tab:
+```
+https://login.microsoftonline.com/<clientAzureTenantId>/v2.0/adminconsent
+  ?client_id=<customAppId>
+  &scope=<customAppId>/.default
+  &redirect_uri=https://<your-instance>.immy.bot/consent-callback
+  &state={"flow":"manual-tenant-admin-consent","appType":"Custom","immybotTenantId":<immyTenantId>}
+```
+Put it on one line, keep it in a private file, and hand it to whoever drives the client admin session.
+The client admin reviews the listed permissions and clicks **Accept**. Success redirects to the
+callback with `admin_consent=True`.
+
+### 4. Callback login quirk: record the consent
+The callback page asks for an **Immy** login. If nobody signs in there (normal when the client admin is
+driving), Immy never records the consent and `consentDetails` stays null. Make the same call the
+callback page makes:
+```
+POST /api/v1/azure/tenant-consented
+{ "tenantPrincipalId": "<clientAzureTenantId>", "appType": 1 }   # 1 = Custom, 0 = Backend
+```
+Expect `200`. Read the tenant back and confirm `consentDetails.consentedWith: 1` and `consentDateUtc`
+set. Only call this **after** Microsoft showed `admin_consent=True`: it records consent, it doesn't
+grant it.
+
+### 5. Sync tenant details, then users (this client only)
+```
+POST /api/v1/azure/sync-details-from-azure-tenants
+{ "tenantPrincipalIds": ["<clientAzureTenantId>"], "allPartnerTenants": false }
+
+POST /api/v1/azure/sync-users-from-azure-tenants
+{ "tenantPrincipalIds": ["<clientAzureTenantId>"], "allPartnerTenants": false }
+```
+- The user sync should return `wasSuccessful: true`, `numUsersSynced: N`.
+- **Don't** use `POST /api/v1/syncs/azure-user-sync`: it syncs every tenant.
+- Don't set `allPartnerTenants: true`, and don't pass the partner tenant ID.
+
+**Gotcha: "No unfiltered tenant found for the Azure tenant".** If the link has
+`shouldLimitDomains: true`, the user sync fails with this message. Immy needs at least one Immy tenant
+linked to that Azure tenant with **no** domain filter. Fix: run step 2 again with `limitToDomains: []`
+(all flags false), then sync users again, and leave the limit off.
+
+### 6. Set the primary person on a computer
+```
+GET /api/v1/persons?tenantId=<immyTenantId>      # match on emailAddress; azurePrincipalId set = synced
+POST /api/v1/computers/<computerId>/update-primary-person
+{ "primaryPersonId": <personId> }
+```
+> **Warning:** the field is `primaryPersonId`. Sending `{"personId": ...}` returns **204 with no error
+> and changes nothing**, and can *clear* an existing primary person. A correct call returns **200 with
+> the person record**. Always read the computer back. Don't create persons by hand.
+> Workgroup PCs with local sign-ins won't get a primary person automatically; set it by hand.
+
+### 7. Verify
+- Tenant read-back: `azureTenantType: 2`, `partnerPrincipalId` = partner, `consentDetails.consentDateUtc`
+  set, `lastGetUsersSyncResult.attemptFailedErrorId: null`, `shouldLimitDomains: false`.
+- `GET /api/v1/tenants/<immyTenantId>/azure-groups?search=a` returns 200 (proves Graph access). An empty
+  `search` gives a 500 OData error, which is not a failure.
+- The computer shows `primaryPersonId` = the intended person.
+
+**Stop and report** (don't work around) if GDAP isn't Active, no client admin is available, consent
+errors at Microsoft, or the user sync fails with anything other than the domain-limit message after the
+limit is off. Don't use preconsent or switch consent types unless the owner approves.
+
+**Caution after sync:** once persons are synced, any **person-targeted** or **Azure-group-targeted**
+deployment, task, or schedule for that tenant will reach them. Check the tenant's assignments before
+adding person or group targets. Shared, service, and admin mailboxes also come in as persons.
+
+---
+
 ## Sticky facts (per MSP instance — keep private; do not commit real ids)
 
 Look these up on your tenant before first use (`GET /api/v1/tenants`, `/api/v1/provider-links`):
