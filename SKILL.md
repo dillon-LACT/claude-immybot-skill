@@ -128,6 +128,27 @@ one-off process. Applies to **every** title (CAD apps, browsers, vendor tools, e
 
 Keep primary users and person↔computer links current; the playbook depends on them.
 
+## App deploy stacks (example: Claude Desktop / Cowork)
+
+Some apps only work when a stack of items is deployed together, not as a single software install.
+For **Claude Desktop** (or enabling **Cowork**), required every time:
+
+1. **Claude Desktop** (Global software, `LatestVersion`). Prefer SYSTEM / machine-wide MSIX
+   provisioning so Cowork's VM service registers; a user-context `Add-AppxPackage` can leave Cowork
+   missing.
+2. **Virtual Machine Platform** (Global maintenance task "Virtual Machine Platform (Windows Optional
+   Feature)", Enforce / Enable=true).
+3. **Restart.** VMP (and often Cowork readiness) needs a real reboot. Plan `rebootPreference` with the
+   operator; don't default to Suppress and forget. Prefer after-hours `Force` with
+   `suppressRebootsDuringBusinessHours` set intentionally, or `Prompt` during the day.
+
+Optional, when the user wants developer tooling: **Git**, **VS Code**. Look up the catalog ids on your
+instance rather than hard-coding them.
+
+Confirm targets, enqueue (or assign) the required pieces together, capture session IDs, and follow up
+after the reboot. Pilot users at a tenant still get the full required stack even when a fleet rollout is
+held.
+
 ## Post-session follow-up (Thread) — mandatory after deploy work
 
 Customer-facing software installs (especially **timed overnight ad-hoc**) are not done when the
