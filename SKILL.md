@@ -106,7 +106,7 @@ session is queued. Close the loop the next morning (or once sessions finish):
    `sessionGroupId` is used — look up the created sessions in Immy (or note IDs from the UI) and
    write them down immediately.
 2. **Schedule the follow-up** so it is not forgotten:
-   - **Preferred:** Thread `schedule_ticket` for the operator the **next business morning** (or ~1h after
+   - **Preferred:** Thread `schedule_ticket` for the ticket owner the **next business morning** (or ~1h after
      the last install window) with a description like: *Check Immy sessions \<ids\>; @mention users
      with Success/Failed; QAQC or rerun failures.*
    - **Same-session / still running:** Cursor loop / reminder to re-check until terminal status.
@@ -134,7 +134,7 @@ session is queued. Close the loop the next morning (or once sessions finish):
    - **Mention gotcha (MCP):** blocked on no secondary-resource / mention tool — `@Name` in
      `add_ticket_note` is plain text (see thread-ticket-ops **@mentions**). Still use `@First Last`
      for readability; for a real Inbox ping, re-@ in Thread UI (or a proven secondary-resource path).
-     `send_to_email` only when the operator asks.
+     `send_to_email` only when the operator explicitly asks.
    - **Success:** ask them to open/launch the app, confirm it looks good, and reply on the ticket
      if anything is wrong.
    - **Failed / partial (multi-machine user):** say we’re still fixing / ask to reschedule a rerun
@@ -250,7 +250,7 @@ suspect it **is** installed — check detection before reinstalling:
 2. **Read endpoint inventory** — `GET /api/v1/computers/{computerId}/detected-computer-software`.
    Compare installed `softwareName` rows to `softwareTableName`. If inventory shows the real app name
    but detection is pointed at a different string, Immy will keep trying to install.
-3. **`SoftwareTable` + `Contains` is a substring trap.** Example (verified UNIFI): table name
+3. **`SoftwareTable` + `Contains` is a substring trap.** Example (verified live): table name
    `UNIFI` with Contains also matches **Chaos Unified Login** (`Unified` contains `unifi`). Prefer
    **`softwareTableNameSearchMode = Regex`** with an anchored pattern, e.g. `(?i)^UNIFI$`, when the
    display name must be exact (case-insensitive). Wrong table name is worse — e.g. detecting

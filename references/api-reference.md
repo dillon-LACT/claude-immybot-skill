@@ -236,7 +236,7 @@ $s = Invoke-RestMethod -Uri "$immyBase/api/v1/maintenance-sessions/<sessionId>" 
 # sessionStatus / executionStageStatus: 0=Passed, 1=Running, 2=Failed
 
 # Actions for one session (OR across session IDs is NOT supported — one call per id)
-$filter = [uri]::EscapeDataString('[["maintenanceSessionId","=",<session-id>]]')
+$filter = [uri]::EscapeDataString('[["maintenanceSessionId","=",<sessionId>]]')
 $acts = Invoke-RestMethod -Uri "$immyBase/api/v1/maintenance-actions/dx?skip=0&take=500&requireTotalCount=false&filter=$filter" -Headers $headers
 # result: 0=Pending, 1=Success, 2=Failed, 3=Cancelled, 4=Indeterminable, 5=Resolved
 # Failures often set resultReasonMessage (e.g. script timeout, "No version of X was found")
@@ -315,7 +315,7 @@ rules above) — e.g. `group=[{"selector":"maintenanceIdentifier","isExpanded":f
    `filter=` on `createdDate` (`MM/DD/YYYY HH:mm:ss` strings, not Sieve `Filters=`), sorted
    `createdDate desc`.
 2. For each session ID, `/api/v1/maintenance-actions/dx` with
-   `filter=[["maintenanceSessionId","=",<session-id>]]` (optional fallback
+   `filter=[["maintenanceSessionId","=",<sessionId>]]` (optional fallback
    `/maintenance-actions/dx-for-computer/{computerId}` with the same filter). Note: an OR
    filter across multiple `maintenanceSessionId`s returns 500 `NotSupportedException`, so
    this is genuinely one call per session — avoid it for large weeks.
@@ -406,8 +406,8 @@ $runBody = @{
         parameterOverrides = @{ DaysOld = "1"; TargetUser = "someuser" }   # task's declared params, by name
         variables = @{ method = "set" }                                    # standard helper vars, e.g. $method
     }
-    computerId = <computer-id>                       # target endpoint
-    maintenanceTaskId = <task-id>                 # optional - validates parameterOverrides against the task's declared params
+    computerId = <computerId>               # target endpoint
+    maintenanceTaskId = <taskId>            # optional - validates parameterOverrides against the task's declared params
     maintenanceTaskType = "Local"
 } | ConvertTo-Json -Depth 10
 Invoke-RestMethod -Method Post -Uri "$immyBase/api/v1/scripts/run" -Headers $headers -Body $runBody -TimeoutSec 300
@@ -558,7 +558,7 @@ $payload = @{
   }
 } | ConvertTo-Json -Depth 5
 $scriptObj = Invoke-RestMethod -Method Post `
-  -Uri "$immyBase/api/v1/provider-links/<agent-provider-link-id>/agents/powershell-install-script-with-onboarding" `
+  -Uri "$immyBase/api/v1/provider-links/$immyBotAgentProviderLinkId/agents/powershell-install-script-with-onboarding" `
   -Headers $headers -Body $payload
 # $scriptObj.script  -> operator-local file only
 ```

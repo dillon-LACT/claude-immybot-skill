@@ -60,9 +60,9 @@ Approval applies only to that manifest. Re-read the saved assignment after creat
 
 **Fallback — ImmyBot Agent install script** (`Verified by live Swagger` + `Verified by read-back/API test`):
 
-- ImmyBot Agent provider (`provider-links` id `<agent-provider-link-id>`) does **not** support `POST .../powershell-install-script` (NotSupported). Use:
+- The ImmyBot Agent provider-link does **not** support `POST .../powershell-install-script` (NotSupported). Use:
 
-  `POST /api/v1/provider-links/<agent-provider-link-id>/agents/powershell-install-script-with-onboarding`
+  `POST /api/v1/provider-links/{immyBotAgentProviderLinkId}/agents/powershell-install-script-with-onboarding`
 
   with `onboardingOptions.automaticallyOnboard = false` (and follow-up email off).
 
@@ -105,7 +105,7 @@ Approval applies only to that manifest. Re-read the saved assignment after creat
 {
   "name": "<customer>",
   "slug": "CODE",
-  "ownerTenantId": <msp-tenant-id>,
+  "ownerTenantId": <mspOwnerTenantId>,
   "isMsp": false,
   "principalId": null,
   "partnerPrincipalId": null,
@@ -127,16 +127,15 @@ Naming convention observed across the instance: `"Display Name (CODE)"` with mat
 
 **Preferred — Datto RMM (`Observed`):**
 
-1. `GET /api/v1/provider-links/<datto-provider-link-id>/clients` — find the Datto site (`externalClientId`, name).
+1. `GET /api/v1/provider-links/{dattoRmmProviderLinkId}/clients` — find the Datto site (`externalClientId`, name).
 2. Link to the Immy tenant if not already linked:
-   - `POST /api/v1/provider-links/<datto-provider-link-id>/clients/link-to-tenant` with `{ "clientIds": ["<dattoExternalClientId>"], "tenantId": <immyTenantId> }`
+   - `POST /api/v1/provider-links/{dattoRmmProviderLinkId}/clients/link-to-tenant` with `{ "clientIds": ["<dattoExternalClientId>"], "tenantId": <immyTenantId> }`
    - Or use Immy/Datto UI (what was used for the pilot).
 3. Optional: `POST .../clients/link-to-new-tenant` creates a tenant from a Datto client in one step (`externalClientId`, optional `tenantName`) — useful when the Immy tenant does not exist yet.
 4. Confirm read-back: client row shows `linkedToTenantId` = Immy tenant id.
 5. Wait for / trigger agent sync as the operator prefers; verify computers under that tenant **without** onboarding sessions.
 
-**Datto dynamic install script — required site variables** (full step:
-`<your onboarding notes>`):
+**Datto dynamic install script — required site variables:**
 
 For the MSP Datto RMM **ongoing Immy install policy** (dynamic script), extract from that
 tenant’s Immy agent `msiexec` command the MSI properties `ID=` and `KEY=` and enter them as
@@ -180,7 +179,7 @@ Working template for tenant-wide software (`Verified by read-back/API test` of e
   "maintenanceType": "GlobalSoftware",
   "targetType": "AllForTenant",
   "targetCategory": "Computer",
-  "tenantId": <tenant-id>,
+  "tenantId": <customerTenantId>,
   "desiredSoftwareState": "UpdateIfFound",
   "targetEnforcement": "Required",
   "onboardingOnly": false,
