@@ -176,7 +176,7 @@ instead of the task's declared `parameters[]`. `executeSerially` — child actio
 instead of in parallel. `onboardingOnly` / `ignoreDuringAutomaticOnboarding` control when the task fires.
 
 **Real confirmed example** — the built-in "Hibernation" task: all three of `testScriptId`,
-`getScriptId`, `setScriptId` point at the *same* script (id `<script-id>`, `scriptCategory = 3` =
+`getScriptId`, `setScriptId` point at the *same* built-in script (`scriptCategory = 3` =
 `MaintenanceTaskSetter`), which branches on an implicit `$method` variable:
 
 ```powershell
@@ -742,3 +742,28 @@ declare them in a `param()` block.
   restriction can silently ignore `SetForegroundWindow` from a background/automated process; use
   `AttachThreadInput` around it for a reliable steal, and retry until the target window actually
   exists rather than assuming a fixed delay after launch is long enough.
+
+**Slow or connection-cutting vendor servers (resumable range download):** Immy's built-in download is a
+single BITS connection, then a WebClient fallback with a ~100-second timeout. If the vendor host is slow
+from a site and closes long connections, the session fails in the download step (`TransientError - The
+connection was closed prematurely`, then `The operation has timed out`) and the install script never
+runs. Don't rerun the same session unchanged. Measure the vendor host from the machine (a small `Range`
+request) and add a Download Installer script that downloads in resumable HTTP Range chunks with retries.
+Note: on some networks `HEAD` returns no `Content-Length`, so read the size from a `Range` response's
+`Content-Range`. A generic, parameterized version is in
+`scripts/Download-Installer-Resumable.template.ps1` (link it as the software's `downloadInstallerScriptId`,
+System context, long `timeout`).
+
+**Quote install paths with spaces.** `Start-Process -ArgumentList @(...)` joins the array with spaces
+and doesn't add quotes, so an unquoted `C:\Program Files\App` can install to `C:\Program`. Quote inside
+the argument string, e.g. `'-Vsys.installationDir="C:\Program Files\<app>"'`. After a lab install, check
+the ARP `InstallLocation`, not just the version.
+
+- **Long DISM/SFC-style child processes (System context):** sequential
+  `$p.StandardOutput.ReadToEnd()` then stderr can **deadlock** when a pipe fills. Prefer
+  `Start-Process -RedirectStandardOutput/-RedirectStandardError` to temp files (or a concurrent drain),
+  per-step timeouts, and sparse heartbeats. Keep Immy session output short: dumping whole
+  `%windir%\Logs\DISM\dism.log` / CBS tails floods `maintenance-actions/.../logs` `displayEvents`.
+  Multi-hour Sets need a high script `timeout` (hours) and a **real maintenance-session pilot**, not
+  `/scripts/run` (~120s gateway). Opt-in tools: Tag + `targetEnforcement = Adhoc`; see
+  `references/api-reference.md`.

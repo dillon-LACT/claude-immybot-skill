@@ -1,7 +1,7 @@
 ---
 name: immybot
-description: This skill should be used when working with ImmyBot — an RMM/MSP automation platform. Covers calling the ImmyBot REST API (OAuth2 client-credentials auth, global/local script and software catalogs, maintenance sessions), creating Immy tenants and enrolling RMM devices without onboarding sessions, inventory-then-tenant-scoped deployments (LatestVersion / UpdateIfFound), the end-to-end software install/deploy playbook (identify via primary user, catalog check, upload/analyze, ad-hoc + ongoing deployments), software detection triage (SoftwareTable name/mode mismatches, Regex exact-match, read-only detection previews), post-session verification + Thread customer follow-up (@mentions from session results), and writing ImmyBot PowerShell content (detection scripts, dynamic-version scripts, install/uninstall scripts, config/maintenance tasks with test-get-set, Invoke-ImmyCommand and other built-in Immy cmdlets). Trigger on "ImmyBot", "immy.bot", "create Immy tenant", "enroll from RMM", "inventory then deployments", "push a script to Immy", "install software", "deploy software", "check sessions", "timed install", "detection script", "detection failing", "software table name", "dynamic versions script", "config task", "maintenance task", "Invoke-ImmyCommand", or RMM software-deployment automation.
-version: 1.6.0
+description: This skill should be used when working with ImmyBot — an RMM/MSP automation platform. Covers calling the ImmyBot REST API (OAuth2 client-credentials auth, global/local script and software catalogs, maintenance sessions), creating Immy tenants and enrolling RMM devices without onboarding sessions, inventory-then-tenant-scoped deployments (LatestVersion / UpdateIfFound), the end-to-end software install/deploy playbook (identify via primary user, catalog check, upload/analyze, ad-hoc + ongoing deployments), software detection triage (SoftwareTable name/mode mismatches, Regex exact-match, read-only detection previews), post-session verification + Thread customer follow-up (@mentions from session results), proving whether a deployment exists (per-id records, cross-tenant scope, inactive tenants), safe iteration on live content (dupe, change, prove, replace in place), software packaging, API auth troubleshooting (403 KnownTenantUserMissing), Azure tenant links / user sync / primary person, entering-client local admin safety, Reset Windows wipes, remote checks and file retrieval, read-only digests, and writing ImmyBot PowerShell content (detection scripts, dynamic-version scripts, install/uninstall scripts, config/maintenance tasks with test-get-set, Invoke-ImmyCommand and other built-in Immy cmdlets). Trigger on "ImmyBot", "immy.bot", "create Immy tenant", "enroll from RMM", "inventory then deployments", "push a script to Immy", "install software", "deploy software", "check sessions", "timed install", "detection script", "detection failing", "software table name", "dynamic versions script", "does this tenant have a deployment", "KnownTenantUserMissing", "relink Azure tenant", "primary person", "dupe script", "package software", "wipe", "Reset Windows", "config task", "maintenance task", "Invoke-ImmyCommand", or RMM software-deployment automation.
+version: 1.7.0
 ---
 
 # ImmyBot
@@ -39,17 +39,31 @@ Label durable notes as `Observed` / `Swagger` / `read-back` / `Unresolved` (see 
 When asked to install software for named users or machines, follow this path — do not invent a
 one-off process. Applies to **every** title (CAD apps, browsers, vendor tools, etc.).
 
-1. **Identify devices via primary user first.** Search the tenant's computers and match on Immy
-   **primary user** (name/email). **Keep primary users up to date** — agents and operators should
-   treat that hygiene as part of the workflow, because it is how “whose machine is this?” gets
-   solved without guessing hostnames.
-2. **Multiple computers for one user.** Compare **last time each machine talked to Immy** (last
-   agent contact / inventory). Prefer the most recently seen box for ad-hoc. If a second machine
-   has not checked in for **more than a few weeks**, ignore it for the ad-hoc session (ongoing
-   deployments can still be broader when intentional).
-3. **Confirm the machine is genuinely theirs before targeting.** Check Immy inventory for **last
-   signed-in user** (or run a short read-only check on the endpoint via terminal / `scripts/run`).
-   If it looks right, **ask the operator to confirm** the target before creating the deploy.
+1. **HARD GATE: find the user's machines by person AND by computer name, then ask the operator if
+   there is more than one.** Run **both** lookups and **union** the hits. Neither one alone is enough.
+   - **Person path:** resolve the Immy person (email / display name), then read the tenant's computers
+     with per-id `GET /api/v1/computers/{id}` (list rows often omit `primaryPerson`). Keep every box
+     whose primary person id/email/name matches.
+   - **Computer-name path:** fuzzy hostname match (first name, last name, `HOME`, `LT`, initials, a
+     tenant prefix). A PSA/Thread `search_immybot_computers` lookup is name-only, so use it here but
+     never as the only check.
+   - **Merge + dedupe** by computer id. Show the operator: id, hostname, online, primary person, and
+     which lookup(s) matched.
+   - **Exactly one** clear match: confirm once, then proceed.
+   - **More than one:** **stop and ask the operator** which to target (or all). Do not silently pick
+     the "obvious" hostname. If the request mentions home + office, always ask.
+   - **Zero** after both lookups: only then say "not in Immy" / self-install / enroll.
+   - A real miss looked like this: a name search found only the office PC (`PREFIX-FIRSTNAME20`); the
+     home PC (`LASTNAME-HOME`) was online under the same primary person and was wrongly reported to the
+     customer as not managed.
+   - Keep primary users up to date. That hygiene is part of the workflow.
+2. **Multiple computers for one user.** When both lookups return more than one (or the ticket says
+   home + office), list them, compare last agent contact, and **ask the operator** which to run ad-hoc
+   (or all). Call out stale check-ins (more than a few weeks) in that question. Never silently drop a
+   second box or tell the customer it doesn't exist. An ongoing Person-targeted deployment can still
+   cover both.
+3. **Confirm each chosen target before enqueue.** After the operator picks, verify the last signed-in
+   user / primary person match (or a short read-only endpoint check) on those machines only.
 4. **Prefer person-targeted ad-hoc when it fits** — ad-hoc can target the **user**, not only the
    hostname. Still verify the active machine looks like that user’s daily driver first.
 5. **Prefer hostname targeting when person records are stale risk.** If the tenant is **not** a
@@ -73,6 +87,8 @@ one-off process. Applies to **every** title (CAD apps, browsers, vendor tools, e
      that time already passed today, it rolls to the **next day**. Requires SchedulesFeature.
    - **`rebootPreference`**: `Force` = `-1`, `Normal` = `0`, `Suppress` = `1`, `Prompt` = `2`.
    - **`offlineBehavior`**: `Skip` = `1`, `ApplyOnConnect` = `2`. Always confirm with the operator.
+     **ApplyOnConnect is not "user logged in"**: it only waits for the *agent/machine* to connect, not
+     for an interactive user session. See step 11.
    - **`desiredSoftwareState`**: usually `LatestVersion` = `5` for “install/update to newest.”
    - **Do not call `run-now`** if the intent is “configure for tonight / later.”
 10. **`suppressRebootsDuringBusinessHours` — easy to get wrong, high impact.** The UI/default often
@@ -82,15 +98,33 @@ one-off process. Applies to **every** title (CAD apps, browsers, vendor tools, e
     **`suppressRebootsDuringBusinessHours: false`**. Leaving it `true` is a silent foot-gun — the
     session looks correctly Force-flagged but reboots may not happen when you expect. Always check
     this field before enqueueing. Put it in the skill checklist every time.
-11. **Ongoing deployment** after the immediate need — target machine / user / tenant / group / tag
-    so updates and new matching machines stay covered on later maintenance.
-12. **Ask before blasting the fleet** — enqueue one target first, confirm the queued session in the
-    UI looks right (time, Force, offline behavior, business-hours suppress), then clone the rest.
-13. **Always follow up after sessions complete** — do not leave timed/overnight installs as
-    “queued and forgotten.” See **Post-session follow-up (Thread)** below. Record session IDs when
-    you enqueue; check results; **@mention each affected user** on the ticket with their outcome;
-    log time; move the ticket to QAQC (or keep open on failures). Prefer scheduling that follow-up
-    when you enqueue (next morning / after the last window).
+11. **Work that needs a logged-in user: don't fleet-blast blindly.** Anything that needs an
+    interactive user (app toolset imports, User-context scripts, HKCU for the *active* session only,
+    AppData for the signed-in user, UI automation, per-user profile writes that
+    `Invoke-ImmyCommand -ContextString User` would skip) **fails when nobody is logged in**, even if
+    the computer is online. Before enqueue:
+    - Decide whether the task needs a logged-in user. If it does, **say so and confirm the window**
+      with the operator.
+    - Prefer machines that currently have an interactive session, or schedule for a time users are
+      typically logged in, not early morning / overnight unless those machines stay logged in.
+    - `offlineBehavior: ApplyOnConnect` does **not** fix "online, no user".
+12. **Before any LocalMaintenanceTask ad-hoc run, read the task back.**
+    `GET /api/v1/maintenance-tasks/local/{id}` and confirm `isConfigurationTask = false` and
+    `maintenanceTaskCategory = Computer` when you meant **Runs Against: Computers**. If
+    `isConfigurationTask = true`, **stop and fix it** (POST replace on
+    `/api/v1/maintenance-tasks/local/{id}`; PUT/PATCH return 405) before enqueueing. A config task does
+    not run as stand-alone computer maintenance: sessions sit Failed / Pending with no real TaskEnforce.
+13. **Ongoing deployment** after the immediate need: target machine / user / tenant / group / tag so
+    updates and new matching machines stay covered on later maintenance.
+14. **Ask before blasting the fleet.** Enqueue one target first, confirm the queued session in the UI
+    looks right (time, Force, offline behavior, business-hours suppress, **and** that a
+    user-session-dependent task has a logged-in target), then clone the rest.
+15. **Always follow up after sessions complete.** Do not leave timed/overnight installs as "queued and
+    forgotten." See **Post-session follow-up (Thread)** below. Record session IDs when you enqueue,
+    check results, **@mention each affected user** on the ticket with their outcome, log time, and move
+    the ticket to QAQC (or keep it open on failures). Prefer scheduling that follow-up when you
+    enqueue (next morning / after the last window). When a follow-up is armed (loop / ticket
+    schedule), **proactively report** the Success/Failed counts to the operator.
 
 Keep primary users and person↔computer links current; the playbook depends on them.
 
@@ -176,6 +210,28 @@ $headers = @{ Authorization = "Bearer $tok"; "Content-Type" = "application/json"
 Full copy-paste script: `scripts/Connect-ImmyBot.template.ps1` (reads from env vars — fill in your
 own tenant's values, or point at a project that already has a filled-in copy).
 
+### Dedicated Entra app + the Immy person mapping (403 `KnownTenantUserMissing`)
+
+For automations, use a **dedicated Entra app registration** per integration, registered in Immy with a
+limited role. Getting a token from Entra is only half of it: Immy maps the caller to an **Immy person**
+(the API user) and applies that person's role.
+
+- **The Azure Object ID stored on the Immy person must be the Object ID of the app's *enterprise
+  application* (the service principal) in Entra ID**, not the app registration's Object ID (those are two
+  different objects: Entra ID > Enterprise applications vs. App registrations). A mismatch gives
+  **HTTP 403 `KnownTenantUserMissing`** on API calls even though the token request succeeded.
+- **Diagnosis order for `KnownTenantUserMissing`:**
+  1. Token request OK but API 403: look at the Immy person that represents the integration.
+  2. Compare its Azure Object ID with the enterprise app's Object ID (service principal).
+  3. Fix the Immy person, then re-run a simple read (`GET /api/v1/tenants`) and check the role.
+- **Entra user sync can overwrite the mapping.** If an Entra *user* exists with the same email as the
+  Immy person used by the app (for example a mailbox created for the integration), the next Azure user
+  sync can match by email and replace the person's Azure Object ID with the user's, and the 403 comes
+  back. Prevent it: keep the integration person's email different from any real Entra user, or remove the
+  unused Entra user. After any fix, re-check API access once the next scheduled Azure sync has run.
+- Never print client secrets or tokens. Store them in your password vault and inject them as
+  environment variables.
+
 **Discover the live API yourself** — every tenant's Swagger spec is authoritative and current
 (enum fields often carry human-readable `x-enum-descriptions`):
 ```powershell
@@ -236,6 +292,28 @@ HTTP/regex. Copy `scriptExecutionContext = 4` from a live DV script (not Metascr
 decision tree, helper params, return envelope, and named-capture conventions live in
 `references/scripting-guide.md` → **Dynamic Versions playbook**.
 
+Quick rules (from later packaging and messenger-style title work):
+- **Stable direct MSI/EXE URL:** `Get-DynamicVersionFromInstallerURL '<url>'` is the preferred one-liner
+  (about 42–47% of a 200-script Global sample were installer-helper one-liners). Don't point the
+  page-scrape helper `Get-DynamicVersionsFromURL` at a bare binary URL.
+- **One return path.** Never call a helper and then `return @{ Versions = @() }`. The empty second
+  return wins and the script resolves zero versions.
+- **Check `useDynamicVersions` before rewriting a versions script.** A linked DV script does nothing
+  while the flag is `false`, and the static catalog can lag the vendor (the catalog topped out at an old
+  version while the live CDN installer was newer). With `LatestVersion`, detection that is at or above
+  the stale catalog max lets the session **Pass / no-op**.
+- **Smoke before enabling.** Run the DV script in the Script Editor until it returns at least one
+  `Version` + https `Url` that matches the live vendor channel. Only then set `useDynamicVersions = true`.
+- **When DV is on, the install script runs `$InstallerFile`** (Immy's downloaded local path), not a
+  second hardcoded CDN URL. Keep vendor MSI properties / silent flags.
+  ```powershell
+  Start-Process msiexec -ArgumentList @('/i', "`"$InstallerFile`"", '/qn') -NoNewWindow -Wait
+  ```
+  A hardcoded URL is only for static (non-DV) titles.
+- **Debug order when "DV isn't updating":** flag on? → Script Editor smoke → right helper for the
+  source shape → scrape regex / redirects / arch → install and detection last.
+- Never embed credentials or cookies in a DV script body.
+
 Read `references/api-reference.md` before calling the REST API — it has pagination/filter query params,
 the script-push pattern, ad-hoc script execution, maintenance-session rerun/status endpoints,
 local-software PATCH, and `run-immy-service-new` phase flags (`detectionOnly` / `inventoryOnly` / etc.).
@@ -272,6 +350,117 @@ suspect it **is** installed — check detection before reinstalling:
 
 Full field notes: `references/scripting-guide.md` (Software entity). Wire examples:
 `references/api-reference.md` (PATCH software + run-immy flags + session lookup).
+
+## False "present" / Pass (display-name detection)
+
+The triage section above covers **false missing**. The inverse bites Local software too: Immy
+**Passes / skips** because detection says the title is installed when the app is broken on the desktop.
+
+Typical symptom: the shortcut opens Windows Installer asking for the source MSI (a vendor CDN path
+moved, and the old one returns 404). The uninstall registry still shows the DisplayName, so
+`SoftwareTable` / ARP DisplayName detection reports **present**, even though the EXE is gone or the
+entry is only an advertised install.
+
+**Detection rule (especially MSI / Electron wrappers):** don't rely on DisplayName alone when users can
+hit an MSI repair/source dialog. Detect installed only when a real binary (or ProductCode **plus** files)
+exists:
+1. `Test-Path` on the known EXE, and/or
+2. the EXE file version / `Get-Package`, and/or
+3. UpgradeCode/ProductCode **plus** file presence.
+
+Return not-installed (`$null`) when ARP or the Start menu entry exists but the EXE is missing. That
+forces Install or Repair instead of a silent Pass. ARP `DisplayVersion` can also be a non-numeric label
+(for example `desktop`); normalize it or read the EXE file version so `LatestVersion` compares sanely.
+
+**Remediation pattern (not fleet-default uninstall-on-any-fail):**
+1. Fix the master software record once (correct URL / DV / install script).
+2. For broken machines, run a device-scoped **repair/reinstall**.
+3. Tighten detection (EXE present) so `LatestVersion` won't no-op.
+4. Pilot a few production devices before any tenant-wide push.
+5. Full uninstall-then-install only if repair still leaves an MSI source prompt.
+
+**Exclude-from-maintenance foot-gun:** lab/test machines may have `excludeFromMaintenance = true`, which
+also blocks ad-hoc runs. Clear it only with approval, then **restore** the prior setting afterward.
+
+## Proving a deployment exists (per-id records, never bulk text windows)
+
+Before concluding whether a tenant has a software or task deployment:
+
+1. Resolve the tenant (name + id). Search **both** the Global and Local software catalogs for the name
+   and aliases. Keep each software id paired with its catalog: the assignment's database type is
+   separate from the software's catalog identity.
+2. A supplied deployment URL is the starting point: read
+   `GET /api/v1/target-assignments/{id}?databaseType={type-from-URL}`. Verify tenant, software/task
+   identity and catalog, exclusions, desired state, target/filter, and relevant parameters from that
+   individual record.
+3. Bulk assignment dumps can *discover* candidate ids, but never attribute software, tenant, desired
+   state, or filters using regex or nearby text. Neighboring fields may belong to another assignment.
+   If a parser fails (PowerShell `ConvertFrom-Json` breaks on JSON keys that differ only by case), use a
+   parser that preserves object boundaries, or targeted per-id reads. Never use text windows as proof.
+4. Follow candidate ids with individual record reads, using the correct assignment database type. If
+   unknown, check both stores.
+5. **Before any "no deployment" claim**, verify discovery completeness (pagination, scope), both
+   software catalogs, and all potentially applicable assignments: tenant-specific **and** broader /
+   filter-based / **cross-tenant** ones. Incomplete enumeration means "not verified", not "missing".
+   Excluded or disabled assignments still exist; report that distinction.
+6. Inventory counts show installation detections only. Zero or partial detections don't prove there is
+   no deployment, and an assignment doesn't prove a successful install. Report configuration and
+   observed install results separately.
+7. Keep the client install distinct from vendor-side configuration (for example drive mapping); capture
+   flags like `DoNotMapInitialDrives` when relevant.
+8. Don't publish an absence claim in documentation until these checks pass. On correction, remove the
+   inaccurate wording and link the verified deployment.
+
+**Cross-tenant scope:** cross-tenant ("All tenants") deployments and schedules apply only to tenants
+that are **not** opted out by a tenant preference (`GET /api/v1/preferences/tenants/{tenantId}`:
+`excludeFromCrossTenantDeployments`, `excludeFromCrossTenantSchedules`). The exclusion also blocks
+cross-tenant **tag** deployments. Child tenants are reached by a parent-tenant deployment only when
+`propagateToChildTenants = true`. Use `POST /api/v1/target-assignments/target-preview` to prove what a
+deployment actually reaches.
+
+## Resolving a tenant by name
+
+```python
+rows = [t for t in get("/api/v1/tenants") if t.get("active", True)]   # skip inactive tenants
+hits = [t for t in rows if key(t.get("name")) == key(name)]          # exact name, case/spacing ignored
+if not hits and slug:                                                # slug only as a fallback
+    hits = [t for t in rows if (t.get("slug") or "").lower() == slug.lower()]
+tenant_id = int(hits[0]["id"]) if len(hits) == 1 else None           # duplicates: don't guess
+```
+- **Inactive tenants are skipped.** Old or retired tenants can share a name or slug with the live one,
+  and assignments left on inactive tenants show up in bulk scans.
+- A short code alone (for example the parenthetical suffix) is not the full tenant name. Match the full
+  name, or pin the tenant id in configuration.
+- If two active tenants match, return nothing and ask, rather than picking one.
+
+## Safe iteration on live Immy content (dupe, change, prove, replace in place)
+
+For any change to an existing script, task, or software item that needs iteration:
+1. **Dupe:** create a new Local copy of the item (copy the body, keep it unassigned / inactive).
+2. **Change:** make the edits on the copy, never on the live original.
+3. **Prove:** test the copy on a designated lab computer (one device), read the session/action logs,
+   and check the device state. Don't burn another full run on the unchanged original after a known
+   failure.
+4. **Replace the original in place:** write the proven body into the original item so every existing
+   deployment/assignment keeps pointing at it. Don't rescope or recreate deployments.
+5. **Delete the temporary duplicates** (and any temporary versions).
+
+Lab computers can have stale duplicate records with the same hostname (for example an old unlicensed,
+offline copy). Confirm the tenant, the computer id, and that it's online before enqueueing.
+
+## Reference map
+
+| Topic | File |
+|---|---|
+| REST API details, sessions, `/dx` grids, tags, action logs | `references/api-reference.md` |
+| PowerShell content, Dynamic Versions, `*Should-Be` helpers | `references/scripting-guide.md` |
+| New-customer tenant, enroll, inventory, tenant deployments, Azure link / user sync / primary person | `references/tenant-onboarding-and-deployments.md` |
+| Packaging a title (detection, DV, install, uninstall, download installer, lab test) | `references/software-packaging.md` |
+| Entering-client local admin safety + managed-admin password rotation | `references/admin-accounts-and-rotation.md` |
+| Reset Windows (wipe) via provisioning package | `references/wipe-reset-windows.md` |
+| Read-only remote checks, stress-test logging, quiet file retrieval | `references/remote-checks-and-file-retrieval.md` |
+| Read-only morning digests (overnight sessions, new deployments) | `references/read-only-digests.md` |
+| Generic example scripts | `scripts/` |
 
 ## Gotchas (bite people every time)
 
@@ -350,10 +539,42 @@ Full field notes: `references/scripting-guide.md` (Software entity). Wire exampl
   installed) — not a boolean. See the Chrome / store-app detection examples in
   `references/scripting-guide.md`.
 - **`POST /api/v1/scripts/run` has a hard ~120s gateway timeout** (observed as `504 Gateway Timeout` /
-  `stream timeout`) — it's a synchronous streaming call that blocks until the script finishes. For
-  anything that legitimately runs longer, make the script itself return fast (a "submit and don't
-  wait" mode) and poll the real downstream result separately. Full pattern in
-  `references/api-reference.md`.
+  `stream timeout`). It's a synchronous streaming call that blocks until the script finishes. For
+  anything that legitimately runs longer (DISM/SFC, big cleanups), **don't use `/scripts/run` for the
+  full Set path**: pilot with a real maintenance session and poll
+  `GET /api/v1/maintenance-actions/{actionId}/logs`. Full pattern in `references/api-reference.md`.
+- **Opt-in / multi-hour repair tasks: Tag + Adhoc, not Required.** Prefer `targetType = Tag` +
+  `targetEnforcement = Adhoc` so techs tag a machine, run now, then remove the tag. A `test()` that
+  returns "compliant" skips Set even when a tech opted in. For pure opt-in tools, `test` should return
+  `$false`, and fleet safety comes from Tag + Adhoc (never flip to Required or a broad schedule without
+  explicit fleet-impact approval).
+- **Deployment notes are a separate endpoint:** `POST /api/v1/target-assignments/{id}/notes` with
+  `{ "notes": "..." }` (not PUT/POST on the assignment, which returns 405).
+- **Tag create requires `authorizedViewerTenants`** (an empty array is fine) even when
+  `visibleToAllTenants = true`. Omit it and create returns 400.
+- **Action console output:** `GET /api/v1/maintenance-actions/{actionId}/logs`. Script `Write-Host`
+  lines land in `displayEvents[].payload`. A bare `GET .../maintenance-actions/{id}` often returns the
+  HTML SPA, not JSON.
+- **Long System-context child processes:** don't `ReadToEnd()` stdout and then stderr (pipe deadlock).
+  Redirect both streams to temp files (or drain them concurrently), heartbeat sparingly, and keep Immy
+  logs short. Dumping whole `dism.log` / CBS tails floods the session UI.
+- **Logged-in user is not computer online is not ApplyOnConnect.** User-context / interactive-profile
+  work fails when no interactive user is logged in. Machine online + ApplyOnConnect only covers agent
+  connectivity. Don't "run it right now" across a fleet early in the morning or overnight unless those
+  machines are known to stay logged in.
+- **Runs Against: Computers is the default.** Before every ad-hoc enqueue of a LocalMaintenanceTask,
+  GET the task and refuse if `isConfigurationTask` is still true. A task left as a Software
+  Configuration Task sat overnight with sessions Failed / Pending and no real TaskEnforce until it was
+  flipped to Computers.
+- **Ad-hoc run results:** `/api/v1/adhoc-script-runs/dx` (sorted by `createdAt`) lists only the latest
+  ~100 runs across **all** computers, so your run can be buried when other machines are active. Match on
+  a marker string your script prints, and filter by computer id.
+- **Ad-hoc queue can stall** (script accepted, never runs). Don't re-post blindly, which starts
+  duplicates. Wait a few minutes, then try `run-adhoc-metascript` / `Invoke-ImmyCommand`.
+- **Setting a computer's primary person:** `POST /api/v1/computers/{id}/update-primary-person` with
+  `{ "primaryPersonId": <personId> }`. Sending `{"personId": ...}` returns **204 with no error and
+  changes nothing**, or clears an existing primary person. A correct call returns 200 with the person
+  record. Always read the computer back.
 - **Run API calls from `pwsh` (PowerShell 7+), not legacy `powershell.exe` (5.1).** Windows PowerShell
   5.1 can hang indefinitely on `ConvertTo-Json -Depth 20` for otherwise trivial objects — the request
   never leaves the machine. The same payload runs immediately in `pwsh`. If a GET-mutate-POST script

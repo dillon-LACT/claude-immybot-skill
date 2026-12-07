@@ -159,6 +159,17 @@ the test/get/set pattern.
 **Rule of thumb:** unless the task's whole purpose is to inject runtime parameters for an installer,
 choose **Computers**. When in doubt, Computers.
 
+**Mandatory read-back before `run-immy-service-new` on a LocalMaintenanceTask:**
+`GET /api/v1/maintenance-tasks/local/{id}` must show `isConfigurationTask = false` and
+`maintenanceTaskCategory = Computer`. If it's still a config task, **POST replace** on
+`/api/v1/maintenance-tasks/local/{id}` (not PUT/PATCH, which return 405) with the same payload plus
+`isConfigurationTask: false` before enqueueing. A task left as a config task produced sessions that
+sat Failed/Pending with no real TaskEnforce until it was flipped.
+
+**Logged-in user vs ApplyOnConnect:** `offlineBehavior: ApplyOnConnect` waits for the *computer*
+agent, not an interactive logon. User-session work (toolset imports, User-context scripts, active
+HKCU/AppData) fails on online machines with nobody logged in. Schedule or filter accordingly.
+
 ## Running an ad-hoc script on a specific machine (not via catalog)
 
 ```powershell
@@ -375,7 +386,9 @@ POST it back to `POST /api/v1/maintenance-tasks/local/{id}`. To **hard-delete** 
 
 Before disabling/deleting a task, confirm nothing still **deploys** it: pull
 `GET /api/v1/target-assignments?PageSize=5000` and filter for a task-type assignment
-(`maintenanceType == 6`) whose `maintenanceIdentifier == "<taskId>"`. Note that `maintenanceIdentifier`
+whose `maintenanceIdentifier == "<taskId>"`. Prefer matching the **string** `maintenanceType`
+`LocalMaintenanceTask` / `GlobalMaintenanceTask` (confirm the live integer via read-back; don't assume
+Swagger declaration order). `maintenanceIdentifier`
 is shared across entity types, so filter on **type AND identifier** (a bare `identifier == 27` also
 matches software id 27, etc.). A task only ever run ad-hoc (via the machine's "run task now") has
 **no** target-assignment — those ad-hoc runs show up in the computer's maintenance-action history
@@ -393,7 +406,7 @@ test a maintenance task's Set script exactly as it would run for real, including
 ```powershell
 $runBody = @{
     script = @{
-        id = <script-id>                           # 0 for a fully ad-hoc, unsaved script body
+        id = <scriptId>                     # 0 for a fully ad-hoc, unsaved script body
         name = "Clear All Temp Folders"
         action = $scriptContent
         databaseType = "Local"               # or "Global"
@@ -518,6 +531,72 @@ assignment** in the API, id shown in the UI URL. There is no plain `GET /api/v1/
   its params. Don't attempt this from a values-only guess — confirm the assignment's full current
   shape (ideally by having someone pull it up in the UI, which shows the live values directly) before
   constructing the payload, or just make the edit through the UI instead.
+
+- **Deployment notes only** (free text on the assignment card):
+  `POST /api/v1/target-assignments/{id}/notes` with `{ "notes": "..." }` (`UpdateNotesPayload`).
+  PUT/POST of the whole assignment just to change notes returns **405**. Keep notes short for techs.
+
+## Tags + tag-targeted (opt-in) deployments
+
+```powershell
+# Create tag: authorizedViewerTenants is required (empty array OK)
+$tag = Invoke-RestMethod -Method Post -Uri "$immyBase/api/v1/tags" -Headers $headers -Body (@{
+  name = '<tag-name>'
+  description = 'Short tech-facing description'
+  color = '#0B6E99'
+  ownerTenantId = $mspOwnerTenantId
+  visibleToAllTenants = $true
+  authorizedViewerTenants = @()
+} | ConvertTo-Json)
+
+# Tag-targeted Local maintenance task: Adhoc = tech run-now, not weekly Required
+$assign = @{
+  maintenanceIdentifier = "$taskId"
+  maintenanceType       = 'LocalMaintenanceTask'
+  targetType            = 'Tag'                 # 30 on read-back
+  target                = "$($tag.id)"
+  targetCategory        = 'Computer'
+  maintenanceTaskMode   = 'Enforce'             # 0 on read-back
+  targetEnforcement     = 'Adhoc'               # 3 on read-back, NOT Required
+  onboardingOnly        = $false
+  excluded              = $false
+} | ConvertTo-Json
+$dep = Invoke-RestMethod -Method Post -Uri "$immyBase/api/v1/target-assignments" `
+  -Headers $headers -Body $assign
+# Always read back targetType/target/enforcement/maintenanceType+identifier
+```
+
+**When to use Tag + Adhoc:** multi-hour or disruptive remediation (DISM/SFC, heavy cleanup) that techs
+should opt a machine into. Workflow: tag, run maintenance / run task now, remove the tag. Don't set
+Required or attach a broad schedule without explicit fleet-impact approval.
+
+**`test` semantics for opt-in tools:** if `test` returns `$true` (compliant), Immy skips `set`. A
+CheckHealth-style "already healthy" test defeats a tagged opt-in run. For tools whose safety boundary is
+the tag + Adhoc enforcement, `test` should return `$false` so Set always runs when invoked.
+
+## Reading maintenance-action script output (session logs)
+
+```powershell
+# Prefer this over GET /maintenance-actions/{id} (often returns the HTML SPA)
+$logs = Invoke-RestMethod -Uri "$immyBase/api/v1/maintenance-actions/$actionId/logs" -Headers $headers
+foreach ($l in $logs) {
+  foreach ($e in @($l.displayEvents)) {
+    if ($e.payload) { $e.payload }   # Write-Host / warnings from the endpoint script
+  }
+}
+```
+
+Find the action id via `/maintenance-actions/dx` filtered by a **single** `maintenanceSessionId`
+(multi-session OR filters return 500). Long Set paths (hours) must be piloted as real sessions, not
+`/scripts/run` (~120s gateway timeout).
+
+## Ad-hoc script run history
+
+`/api/v1/adhoc-script-runs/dx`, sorted by `createdAt` descending, lists only the latest ~100 runs across
+**all** computers. For quiet read-only checks and file retrieval, have the script print a unique marker
+line and match on it, and filter by computer id. If the queue stalls (accepted, never runs), don't
+re-post blindly; wait, then try `run-adhoc-metascript` / `Invoke-ImmyCommand`. See
+`references/remote-checks-and-file-retrieval.md`.
 
 ## Tenants, enroll scripts, inventory, and tenant-scoped deployments
 
