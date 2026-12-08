@@ -337,6 +337,70 @@ limit is off. Don't use preconsent or switch consent types unless the owner appr
 deployment, task, or schedule for that tenant will reach them. Check the tenant's assignments before
 adding person or group targets. Shared, service, and admin mailboxes also come in as persons.
 
+### 8. Moving a computer to another tenant
+```
+POST /api/v1/computers/change-tenant
+{ "targetTenantId": <immyTenantId>, "computersToMove": [<computerId>] }
+# -> 200 { "success": true }
+```
+- Save the full computer record (`GET /api/v1/computers/<computerId>`) to a JSON file first, so you can
+  put it back exactly (tenant and primary person).
+- A move doesn't start a maintenance session by itself.
+- An integration app whose Immy role lacks this permission gets a 403. Nothing changes, so check the
+  read-back instead of assuming the move happened.
+- Set the primary person again after a move if the old one belonged to the old tenant.
+- Don't move a test computer back and forth between tests. Pick one tenant and person and leave it.
+
+### Primary person is sticky (last logged-on user is not)
+- Once a primary person is set, Immy doesn't re-pick or overwrite it. "Last logged-on user" is
+  inventory and changes on its own; the primary doesn't.
+- The only thing likely to change it is your own automation (a script, task, or integration that calls
+  `update-primary-person`). Check for those before you build a sync, so two writers don't fight.
+- **Prove it on a pilot:** set the primary, run a maintenance session with **reboots suppressed**
+  (inventory scripts run at the top of every session), then read the computer back and confirm
+  `primaryPersonId` didn't move.
+
+---
+
+## Google Workspace clients: matching persons to computers
+
+Immy's native person sync is Azure / Entra only and is built into the backend. Custom dynamic
+integrations have no documented person-sync capability, so at Google Workspace clients persons have to
+come from your own API job (an external workflow engine for now; a proper Immy integration is the
+longer-term fix).
+
+**The stale-primary problem.** Computers at Google clients often carry old AD / Entra identities
+(for example `lastnamef@ad.<domain>`) instead of the user's Google address, so email lookups miss.
+
+**Matching rule (keep it simple):**
+1. Take each computer's **last signed-in user**: the old AD / Entra account, the GCPW registry user map,
+   or the RMM's last-user field.
+2. Map it to the real Google address.
+3. Set that as the Immy **primary person**. Since the primary is sticky, this is a one-time write per
+   computer, not a fight with inventory.
+4. Anything unmatched or ambiguous goes to a **review list**, never an automatic write.
+
+**Filter out non-people before matching:**
+- Skip: unlicensed, suspended, or archived accounts; no sign-in for 90+ days; role-style addresses
+  (`info@`, `scanner@`, `admin@`); service OUs; accounts with no real first and last name.
+- Send to review instead of skipping: borderline cases, active members of a shared-accounts OU, Google
+  admins, and anyone with recent Windows activity.
+
+**Many devices per person.** One user can have three or four machines. That's fine for primaries. For
+"which machine do I install on", prefer the most recently used one and ask when it's unclear.
+
+**Rollout:** start report-only (one row per active computer: last user, mapped Google address, match
+method, current primary, proposed action), then a small pilot that sets primaries and proves they stick
+(see above), then the rest.
+
+**Notes:**
+- Reading Google device data needs the `cloud-identity.devices.readonly` scope on your delegated
+  service account.
+- Some RMMs can't write a device description through the API. Use a UDF / custom field for the user if
+  you also want it there.
+- If your documentation platform syncs configurations from the PSA, set the contact in the PSA, not
+  the documentation platform.
+
 ---
 
 ## Sticky facts (per MSP instance — keep private; do not commit real ids)

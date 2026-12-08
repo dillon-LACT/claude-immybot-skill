@@ -10,6 +10,8 @@ A [Claude Code](https://claude.com/claude-code) skill for working with [ImmyBot]
 - **Safe iteration on live content**: dupe, change, prove, replace the original in place
 - **Software packaging** (detection, dynamic versions, install, uninstall, resumable download installer, lab test)
 - **New-customer tenant onboarding**, RMM enrollment, and **Azure tenant link / user sync / primary person**
+- **Moving computers between tenants**, primary-person stickiness, and **matching Google Workspace users to computers**
+- Testing gotchas for **chat / PSA-to-Immy install gateways** (false success, duplicate merges)
 - **Entering-client local admin safety** and managed-admin password rotation
 - **Reset Windows (wipe)** via a provisioning package: power/sleep, Wi-Fi, naming, BitLocker escrow
 - **Read-only remote checks**, stress-test logging, quiet file retrieval, and read-only morning digests

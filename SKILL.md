@@ -1,7 +1,7 @@
 ---
 name: immybot
 description: This skill should be used when working with ImmyBot — an RMM/MSP automation platform. Covers calling the ImmyBot REST API (OAuth2 client-credentials auth, global/local script and software catalogs, maintenance sessions), creating Immy tenants and enrolling RMM devices without onboarding sessions, inventory-then-tenant-scoped deployments (LatestVersion / UpdateIfFound), the end-to-end software install/deploy playbook (identify via primary user, catalog check, upload/analyze, ad-hoc + ongoing deployments), software detection triage (SoftwareTable name/mode mismatches, Regex exact-match, read-only detection previews), post-session verification + Thread customer follow-up (@mentions from session results), proving whether a deployment exists (per-id records, cross-tenant scope, inactive tenants), safe iteration on live content (dupe, change, prove, replace in place), software packaging, API auth troubleshooting (403 KnownTenantUserMissing), Azure tenant links / user sync / primary person, entering-client local admin safety, Reset Windows wipes, remote checks and file retrieval, read-only digests, and writing ImmyBot PowerShell content (detection scripts, dynamic-version scripts, install/uninstall scripts, config/maintenance tasks with test-get-set, Invoke-ImmyCommand and other built-in Immy cmdlets). Trigger on "ImmyBot", "immy.bot", "create Immy tenant", "enroll from RMM", "inventory then deployments", "push a script to Immy", "install software", "deploy software", "check sessions", "timed install", "detection script", "detection failing", "software table name", "dynamic versions script", "does this tenant have a deployment", "KnownTenantUserMissing", "relink Azure tenant", "primary person", "dupe script", "package software", "wipe", "Reset Windows", "config task", "maintenance task", "Invoke-ImmyCommand", or RMM software-deployment automation.
-version: 1.7.0
+version: 1.8.0
 ---
 
 # ImmyBot
@@ -596,6 +596,22 @@ offline copy). Confirm the tenant, the computer id, and that it's online before 
   `{ "primaryPersonId": <personId> }`. Sending `{"personId": ...}` returns **204 with no error and
   changes nothing**, or clears an existing primary person. A correct call returns 200 with the person
   record. Always read the computer back.
+- **Primary person is sticky.** Immy doesn't overwrite a primary once set; only "last logged-on user"
+  changes. Prove it by setting it, running a maintenance session with reboots suppressed (inventory runs
+  at the top of every session), and reading it back. Move a computer between tenants with
+  `POST /api/v1/computers/change-tenant` `{ "targetTenantId": .., "computersToMove": [..] }`. Details and
+  the Google Workspace person-matching approach: `references/tenant-onboarding-and-deployments.md`.
+- **Chat / PSA install gateways can report false success.** If a chat agent hands requests to an
+  install gateway that calls Immy, the chat platform may tell the agent "went well" even when the gateway
+  returned a non-2xx with an error message. Verify in Immy (session status and detected software), never
+  in the chat. When testing: the chat sign-in identity decides which contact and tenant the gateway
+  searches, so keep the test computer in one test tenant under the test person; PSA duplicate-merge rules
+  can fold repeat test tickets together and dispatch rules can assign them to real techs, so vary the app
+  and exclude the test company; pick a retest app that isn't already detected on the machine.
+- **Autodesk Access updates without admin:** set `HKLM\SOFTWARE\Autodesk\ODIS`
+  `AllowSystemContextInstall` = `"1"` (REG_SZ). Updates then install without an admin prompt (pilot
+  verified). The "keep it updated" auto-update opt-in at the end of an update still asks for admin; that's
+  a separate setting.
 - **Run API calls from `pwsh` (PowerShell 7+), not legacy `powershell.exe` (5.1).** Windows PowerShell
   5.1 can hang indefinitely on `ConvertTo-Json -Depth 20` for otherwise trivial objects — the request
   never leaves the machine. The same payload runs immediately in `pwsh`. If a GET-mutate-POST script

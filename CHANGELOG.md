@@ -3,6 +3,19 @@
 All notable changes to this skill are documented here. Everything was verified against live ImmyBot
 Swagger specs and APIs, not guessed from general docs.
 
+## [1.8.0] - 2026-12-08
+
+### Added
+- **Moving a computer between tenants:** `POST /api/v1/computers/change-tenant` with
+  `{ targetTenantId, computersToMove }`, snapshot first, 403 when the app's role lacks the permission.
+- **Primary person stickiness:** Immy doesn't overwrite a set primary; only last logged-on user changes.
+  Verify with a maintenance session with reboots suppressed, then read back.
+- **Google Workspace person matching:** last signed-in user mapped to the real Google address and set as
+  primary, review list for anything ambiguous, filters for non-person accounts, many devices per person.
+- **Chat / PSA install gateway testing gotchas:** false "went well" on errors, sign-in identity decides
+  the tenant, duplicate-merge and dispatch rules, retest with an app that isn't already detected.
+- **Autodesk Access (ODIS):** `AllowSystemContextInstall = "1"` lets updates install without admin.
+
 ## [1.4.3] - 2026-07-20
 
 ### Added
