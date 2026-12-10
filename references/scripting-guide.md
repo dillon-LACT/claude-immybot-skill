@@ -236,6 +236,35 @@ Verified against **200 Global `scriptCategory=9` scripts** (plus strategy sanity
 the live Function helpers they call. Official docs say return objects with at least Version + URL;
 the Global catalog almost always does that via helpers that wrap `New-DynamicVersion`.
 
+### Gotcha: "latest" equals the ImmyBot Agent version (deployment provider link)
+
+Symptom: a software with a working DV script never upgrades. The session log shows
+`1 version was returned` and a "latest version" that matches the **ImmyBot Agent's own version**
+(e.g. `0.85.x`), with **no** `Running [<name> Dynamic Versions Script]` line. Every installed build
+looks newer than that, so detection reports no action / success. Running the same DV script
+ad hoc, or on a copied script, returns the correct version.
+
+Cause: the **deployment** (target assignment), not the software or script. Deployments created in
+the UI can default `providerLinkIdForMaintenanceItem` to the ImmyBot Agent provider link. With it set,
+Immy asks that provider link for the item's versions instead of running the DV script, and the agent
+provider answers with its own agent version.
+
+Check and fix:
+1. `GET /api/v1/target-assignments/{id}` for each deployment of the software. Compare deployments that
+   resolve correctly (field `null`) against stuck ones (field set to the agent provider link id).
+2. Fix by `PUT /api/v1/target-assignments/{id}` with the full GET body and only
+   `providerLinkIdForMaintenanceItem` set to `null`. Snapshot before/after and diff; only that field
+   and `updatedDateUTC` should change.
+3. Prove with a detection-only session on one online computer: the log should now show the DV script
+   running and the expected latest version. Follow dupe, change, prove, replace when unsure.
+4. Clearing it turns on real upgrades for every PC in scope at the next maintenance (users may see the
+   app restart), so schedule fleet-wide changes.
+5. If the PUT returns 400 "One or more deployments matching the current settings already exists", the
+   tenant has an exact duplicate deployment that differs only by this field. Resolve the duplicate
+   (review which one should stay) rather than forcing the update.
+6. When creating new deployments in the UI or API, leave the provider link blank unless the item is
+   really provided by that integration.
+
 ### What Dynamic Versions are for
 
 On a Software record, set `useDynamicVersions = true` and point `dynamicVersionsScriptId` at a

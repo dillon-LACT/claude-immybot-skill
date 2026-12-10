@@ -1,7 +1,7 @@
 ---
 name: immybot
 description: This skill should be used when working with ImmyBot — an RMM/MSP automation platform. Covers calling the ImmyBot REST API (OAuth2 client-credentials auth, global/local script and software catalogs, maintenance sessions), creating Immy tenants and enrolling RMM devices without onboarding sessions, inventory-then-tenant-scoped deployments (LatestVersion / UpdateIfFound), the end-to-end software install/deploy playbook (identify via primary user, catalog check, upload/analyze, ad-hoc + ongoing deployments), software detection triage (SoftwareTable name/mode mismatches, Regex exact-match, read-only detection previews), post-session verification + Thread customer follow-up (@mentions from session results), proving whether a deployment exists (per-id records, cross-tenant scope, inactive tenants), safe iteration on live content (dupe, change, prove, replace in place), software packaging, API auth troubleshooting (403 KnownTenantUserMissing), Azure tenant links / user sync / primary person, entering-client local admin safety, Reset Windows wipes, remote checks and file retrieval, read-only digests, and writing ImmyBot PowerShell content (detection scripts, dynamic-version scripts, install/uninstall scripts, config/maintenance tasks with test-get-set, Invoke-ImmyCommand and other built-in Immy cmdlets). Trigger on "ImmyBot", "immy.bot", "create Immy tenant", "enroll from RMM", "inventory then deployments", "push a script to Immy", "install software", "deploy software", "check sessions", "timed install", "detection script", "detection failing", "software table name", "dynamic versions script", "does this tenant have a deployment", "KnownTenantUserMissing", "relink Azure tenant", "primary person", "dupe script", "package software", "wipe", "Reset Windows", "config task", "maintenance task", "Invoke-ImmyCommand", or RMM software-deployment automation.
-version: 1.8.0
+version: 1.8.1
 ---
 
 # ImmyBot
@@ -314,6 +314,8 @@ decision tree, helper params, return envelope, and named-capture conventions liv
 `references/scripting-guide.md` → **Dynamic Versions playbook**.
 
 Quick rules (from later packaging and messenger-style title work):
+- **DV script never runs and "latest" equals the ImmyBot Agent version?** Check the deployment's
+  `providerLinkIdForMaintenanceItem`; clear it to `null` (see scripting-guide → Dynamic Versions gotcha).
 - **Stable direct MSI/EXE URL:** `Get-DynamicVersionFromInstallerURL '<url>'` is the preferred one-liner
   (about 42–47% of a 200-script Global sample were installer-helper one-liners). Don't point the
   page-scrape helper `Get-DynamicVersionsFromURL` at a bare binary URL.

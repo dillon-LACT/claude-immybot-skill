@@ -3,6 +3,14 @@
 All notable changes to this skill are documented here. Everything was verified against live ImmyBot
 Swagger specs and APIs, not guessed from general docs.
 
+## [1.8.1] - 2026-12-10
+
+### Added
+- **Dynamic Versions gotcha:** when the DV script never runs and "latest" equals the ImmyBot Agent's
+  own version, the deployment's `providerLinkIdForMaintenanceItem` is set to the agent provider link.
+  Clear it to `null` with a full-body PUT, diff before/after, prove with a detection-only session.
+  Notes the duplicate-deployment 400 on update.
+
 ## [1.8.0] - 2026-12-08
 
 ### Added
